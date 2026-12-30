@@ -52,7 +52,10 @@ class AgentService : AccessibilityService() {
         cursor?.let { wm.removeView(it) }; cursor = null
     }
 
-    private fun toast(t: String) = ui.post { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
+    private fun toast(t: String) = ui.post {
+        stopView?.text = "⛔ " + t.take(150)
+        Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    }
 
     private fun loop(id: Int, task: String, key: String, model: String) {
         val history = StringBuilder()
@@ -74,6 +77,7 @@ class AgentService : AccessibilityService() {
                     for (i in 0 until n.childCount) walk(n.getChild(i))
                 }
                 walk(rootInActiveWindow)
+                toast("أفكر... خطوة ${it + 1}")
                 val a = ask(key, model, """You control an Android phone to do this task: $task
 Screen elements:
 $screen
@@ -87,7 +91,7 @@ Set sensitive=true for sending, deleting, paying, buying, installing or changing
                 val text = a.optString("text")
                 val node = nodes.getOrNull(a.optInt("id", -1))
                 val reason = a.optString("reason")
-                if (action == "done") { toast("✅ $reason"); ui.post { stop() }; return }
+                if (action == "done") { toast("✅ $reason"); return }
                 val words = listOf("send", "delete", "pay", "buy", "إرسال", "ارسال", "حذف", "دفع", "شراء")
                 val label = "${node?.text} ${node?.contentDescription}".lowercase()
                 if (a.optBoolean("sensitive") || words.any { label.contains(it) }) {
@@ -112,9 +116,8 @@ Set sensitive=true for sending, deleting, paying, buying, installing or changing
             }
             toast("توقفت بعد 20 خطوة")
         } catch (e: Exception) {
-            toast("خطأ: ${e.message}")
+            if (id == run) toast("خطأ: ${e.message}")
         }
-        ui.post { if (id == run) stop() }
     }
 
     private fun ask(key: String, model: String, prompt: String): JSONObject {
@@ -129,7 +132,8 @@ Set sensitive=true for sending, deleting, paying, buying, installing or changing
                 .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
         c.outputStream.use { it.write(body.toString().toByteArray()) }
-        if (c.responseCode != 200) throw Exception("Gemini ${c.responseCode}")
+        if (c.responseCode != 200) throw Exception("Gemini ${c.responseCode} " +
+            c.errorStream?.bufferedReader()?.readText()?.substringAfter("\"message\": \"")?.take(100))
         val res = JSONObject(c.inputStream.bufferedReader().readText())
         return JSONObject(res.getJSONArray("candidates").getJSONObject(0)
             .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text"))
@@ -159,8 +163,11 @@ Set sensitive=true for sending, deleting, paying, buying, installing or changing
         ui.post {
             if (id != run) return@post
             cursor?.let { wm.removeView(it) }
-            cursor = TextView(this).apply { text = "👆"; textSize = 34f }
-            wm.addView(cursor, params(x.toInt() - 40, y.toInt(), false))
+            cursor = TextView(this).apply {
+                text = "➤"; textSize = 34f; rotation = -135f
+                setTextColor(Color.YELLOW); setShadowLayer(8f, 0f, 0f, Color.BLACK)
+            }
+            wm.addView(cursor, params(x.toInt(), y.toInt(), false))
         }
         Thread.sleep(800)
         if (id == run) gesture(Path().apply { moveTo(x, y) }, 80)
@@ -185,6 +192,11 @@ Set sensitive=true for sending, deleting, paying, buying, installing or changing
     }
 
     private fun open(name: String) {
+        if (name.contains("setting", true) || name.contains("عدادات")) {
+            startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val app = packageManager.queryIntentActivities(main, 0)
             .firstOrNull { it.loadLabel(packageManager).toString().contains(name, true) } ?: return
