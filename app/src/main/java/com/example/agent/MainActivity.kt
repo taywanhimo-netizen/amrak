@@ -6,10 +6,13 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.text.InputType
 import android.widget.*
 
 class MainActivity : Activity() {
+    private lateinit var task: EditText
+
     private fun box(color: String) = GradientDrawable().apply {
         setColor(Color.parseColor(color)); cornerRadius = 40f
     }
@@ -35,7 +38,17 @@ class MainActivity : Activity() {
         val key = field("مفتاح Gemini", prefs.getString("key", "")!!)
         key.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         val model = field("اسم النموذج", prefs.getString("model", "gemini-3.8-flash")!!)
-        val task = field("ماذا تريد أن أفعل؟", "")
+        task = field("ماذا تريد أن أفعل؟", "")
+        button("🎤 تحدث", "#059669") {
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+            try { startActivityForResult(i, 1) }
+            catch (e: Exception) {
+                Toast.makeText(this, "خدمة الصوت غير متوفرة", Toast.LENGTH_LONG).show()
+            }
+        }
         button("1. فعّل التحكم بالهاتف", "#475569") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -50,5 +63,13 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0F172A")); addView(page)
         })
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (code == 1 && result == RESULT_OK) {
+            data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.let { task.setText(it) }
+        }
     }
 }
